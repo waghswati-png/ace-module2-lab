@@ -7,6 +7,7 @@ import { type Request, type Response, type NextFunction } from 'express'
 import { AllHtmlEntities as Entities } from 'html-entities'
 import config from 'config'
 import fs from 'node:fs/promises'
+import vm from 'node:vm'
 
 import * as challengeUtils from '../lib/challengeUtils'
 import { themes } from '../views/themes/themes'
@@ -19,6 +20,26 @@ const entities = new Entities()
 
 function favicon () {
   return utils.extractFilename(config.get('application.favicon'))
+}
+
+function safeEval (code: string): any {
+  const safeStringRegex = /'[a-zA-Z0-9\s\-_.]*'|"[a-zA-Z0-9\s\-_.]*"/g
+  const stripped = code.replace(safeStringRegex, '')
+  const safeCharactersRegex = /^[0-9+\-*/%():\s?<>=!,&|]*$/
+
+  if (!safeCharactersRegex.test(stripped)) {
+    throw new Error('Unsafe code expression')
+  }
+
+  const lowerCode = code.toLowerCase()
+  const blockedKeywords = ['process', 'require', 'constructor', 'prototype', '__proto__', 'global', 'window', 'document', 'function', 'eval', 'import', 'mainmodule', 'module', 'exports']
+  for (const keyword of blockedKeywords) {
+    if (lowerCode.includes(keyword)) {
+      throw new Error('Unsafe keyword detected')
+    }
+  }
+
+  return vm.runInNewContext(code, Object.create(null))
 }
 
 export function getUserProfile () {
@@ -58,7 +79,7 @@ export function getUserProfile () {
         if (!code) {
           throw new Error('Username is null')
         }
-        username = eval(code) // eslint-disable-line no-eval
+        username = safeEval(code)
       } catch (err) {
         username = '\\' + username
       }
